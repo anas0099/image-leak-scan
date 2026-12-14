@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[semantic versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-14
+
+Initial release.
+
+### Added
+
+- `ils scan IMAGE` for a local image (through `docker image save`), `ils scan --tar FILE` for the
+  output of `docker save` (no Docker needed), and `ils scan --task DIR` for a Harbor task, which
+  builds `environment/` as `ils-<name>:<content hash>` with the label `image-leak-scan=1` and uses
+  the files in `tests/` and `solution/` as known answers.
+- Readers for the legacy `docker save` layout and the OCI layout of Docker 25 and later, and for
+  OCI archives without `manifest.json`. Plain, gzip, bzip2 and xz layers are read; zstd layers on
+  Python 3.14 and later. A layer that cannot be read is reported and makes the exit code 2.
+- Layer replay with whiteouts and opaque directories, giving the final filesystem and every file
+  version a later layer hides.
+- Five rules: ILS101 `deleted-but-present`, ILS102 `git-future-history`, ILS103
+  `known-answer-in-image`, ILS104 `answer-artifacts` and ILS105 `secret-files`.
+- Text, JSON and SARIF 2.1.0 output. SARIF results point at the Dockerfile line that created the
+  layer when `--task` or `--dockerfile` is given.
+- `--fail-on`, `--select`, `--ignore`, `--known`, `--dockerfile` and `ils rules`.
+- `examples/leaky-task`, a small Harbor task whose image leaks its answer through a deleted patch
+  and git history.
+
+[0.1.0]: https://github.com/anas0099/image-leak-scan/releases/tag/v0.1.0

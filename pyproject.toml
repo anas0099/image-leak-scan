@@ -1,0 +1,79 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "image-leak-scan"
+dynamic = ["version"]
+description = "Scan the Docker image of an AI agent benchmark task for the answer hiding inside it: deleted files still in earlier layers, future git history, copies of the tests or the solution, and credentials."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Anas Ansari" }]
+keywords = ["benchmark", "evaluation", "agents", "docker", "container-image", "sarif", "leakage"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Quality Assurance",
+    "Typing :: Typed",
+]
+dependencies = ['tomli>=2.0; python_version < "3.11"']
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+ils = "image_leak_scan.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/anas0099/image-leak-scan"
+Issues = "https://github.com/anas0099/image-leak-scan/issues"
+Changelog = "https://github.com/anas0099/image-leak-scan/blob/main/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "src/image_leak_scan/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/image_leak_scan"]
+
+[tool.hatch.build.targets.sdist]
+exclude = [".github", ".venv"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = [".*", "build", "dist", "*.egg-info"]
+addopts = "-ra"
+markers = [
+    "docker: builds and saves images with a local Docker daemon (skipped when Docker is unavailable)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+extend-exclude = ["examples"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "RUF", "PT", "ANN", "RET", "PTH"]
+ignore = [
+    "ANN401", # Any is fine for JSON-shaped data
+    "PTH123", # open() is clearer than Path.open() in a few call sites
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["image_leak_scan"]
+known-local-folder = ["helpers"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN", "PT018"]
