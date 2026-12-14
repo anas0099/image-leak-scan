@@ -95,7 +95,7 @@ build images.
 ## Quickstart
 
 ```bash
-pip install git+https://github.com/anas0099/image-leak-scan
+pip install image-leak-scan
 
 ils scan python:3.12-slim                  # a local image (runs `docker image save`)
 ils scan --tar image.tar                   # the output of `docker save`, no Docker needed
@@ -258,6 +258,8 @@ Notes on individual rules:
 
 ## CI
 
+### GitHub Action
+
 ```yaml
 # .github/workflows/image-scan.yml
 name: Image scan
@@ -272,10 +274,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: anas0099/image-leak-scan@v0.1.0
         with:
-          python-version: "3.12"
-      - run: pip install git+https://github.com/anas0099/image-leak-scan
+          task: tasks/my-task
+```
+
+The action builds the task's image, scans it, uploads the findings to code scanning, writes them
+to the job summary, and fails the step on any error. The `@v0.1.0` tag pins the scanner version
+as well as the action. To scan an image an earlier step built, pass `image:` instead of `task:`
+(add `task:` as well to use that task's `tests/` and `solution/` as known answers).
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `task` | | Harbor task directory: its `environment/` is built and scanned |
+| `image` | | A local image reference to scan instead of building a task |
+| `tar` | | A `docker save` archive to scan instead |
+| `fail-on` | `error` | Lowest severity that fails the step: `error`, `warning` or `never` |
+| `args` | | Extra `ils scan` arguments, such as `--known answers/` or `--ignore ILS104` |
+| `upload-sarif` | `true` | Upload to code scanning; needs `security-events: write`. Set `false` on forks without it |
+| `sarif-file` | `ils.sarif` | Where to write the SARIF report (also the `sarif-file` output) |
+| `python-version` | `3.12` | Python that runs the scanner; later steps keep their own Python |
+
+To run the scanner without the action, install it and call it directly:
+
+```yaml
+      - run: pip install image-leak-scan==0.1.0
       - run: ils scan --task tasks/my-task --format sarif -o ils.sarif --fail-on never
       - uses: github/codeql-action/upload-sarif@v4
         with:

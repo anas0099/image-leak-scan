@@ -24,6 +24,8 @@ Initial release.
 - Text, JSON and SARIF 2.1.0 output. SARIF results point at the Dockerfile line that created the
   layer when `--task` or `--dockerfile` is given.
 - `--fail-on`, `--select`, `--ignore`, `--known`, `--dockerfile` and `ils rules`.
+- A GitHub Action (`uses: anas0099/image-leak-scan@v0.1.0`) that builds and scans a task image
+  and uploads the findings to code scanning.
 - `examples/leaky-task`, a small Harbor task whose image leaks its answer through a deleted patch
   and git history.
 

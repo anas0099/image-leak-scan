@@ -1,0 +1,133 @@
+name: image-leak-scan
+description: "Scan the Docker image of an AI agent benchmark task for leaked answers: deleted files, future git history, copied tests."
+author: Anas Ansari
+branding:
+  icon: layers
+  color: purple
+
+inputs:
+  task:
+    description: "Harbor task directory. Its environment/ is built and scanned, and its tests/ and solution/ are the known answers."
+    required: false
+    default: ""
+  image:
+    description: "A local image reference to scan instead of building a task, e.g. one built by an earlier step."
+    required: false
+    default: ""
+  tar:
+    description: "Output of `docker save` to scan instead of an image or a task."
+    required: false
+    default: ""
+  fail-on:
+    description: "Lowest severity that fails the step: error, warning or never."
+    required: false
+    default: error
+  args:
+    description: "Extra arguments for `ils scan`, such as `--known answers/` or `--ignore ILS104`."
+    required: false
+    default: ""
+  upload-sarif:
+    description: "Upload findings to GitHub code scanning. Needs `security-events: write` permission."
+    required: false
+    default: "true"
+  sarif-file:
+    description: "Where to write the SARIF report."
+    required: false
+    default: ils.sarif
+  python-version:
+    description: "Python used to run the scanner (3.10 or newer). It does not change the Python of later steps."
+    required: false
+    default: "3.12"
+
+outputs:
+  sarif-file:
+    description: "Path of the SARIF report."
+    value: ${{ inputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python for image-leak-scan
+      id: python
+      uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+        update-environment: false
+
+    - name: Install image-leak-scan
+      shell: bash
+      env:
+        ILS_PYTHON: ${{ steps.python.outputs.python-path }}
+        ILS_SOURCE: ${{ github.action_path }}
+      run: |
+        "$ILS_PYTHON" -m venv "$RUNNER_TEMP/ils-venv"
+        "$RUNNER_TEMP/ils-venv/bin/python" -m pip install --quiet --disable-pip-version-check "$ILS_SOURCE"
+        echo "$RUNNER_TEMP/ils-venv/bin" >> "$GITHUB_PATH"
+
+    - name: Choose what to scan
+      shell: bash
+      env:
+        ILS_TASK: ${{ inputs.task }}
+        ILS_IMAGE: ${{ inputs.image }}
+        ILS_TAR: ${{ inputs.tar }}
+      run: |
+        target=()
+        if [ -n "$ILS_TAR" ]; then
+          target+=(--tar "$ILS_TAR")
+        elif [ -n "$ILS_IMAGE" ]; then
+          target+=("$ILS_IMAGE")
+        fi
+        if [ -n "$ILS_TASK" ]; then
+          target+=(--task "$ILS_TASK")
+        fi
+        if [ ${#target[@]} -eq 0 ]; then
+          echo "image-leak-scan: set one of the task, image or tar inputs" >&2
+          exit 2
+        fi
+        printf '%s\n' "${target[@]}" > "$RUNNER_TEMP/ils-target.txt"
+
+    - name: Write SARIF report
+      shell: bash
+      env:
+        ILS_ARGS: ${{ inputs.args }}
+        ILS_SARIF: ${{ inputs.sarif-file }}
+      run: |
+        target=()
+        while IFS= read -r line; do target+=("$line"); done < "$RUNNER_TEMP/ils-target.txt"
+        # Word splitting of ILS_ARGS is intended: it is a space-separated list.
+        # shellcheck disable=SC2086
+        ils scan "${target[@]}" $ILS_ARGS --quiet --format sarif --output "$ILS_SARIF" --fail-on never
+
+    - name: Upload to code scanning
+      if: ${{ inputs.upload-sarif == 'true' }}
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+        category: image-leak-scan
+
+    - name: Report findings
+      shell: bash
+      env:
+        ILS_ARGS: ${{ inputs.args }}
+        ILS_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        target=()
+        while IFS= read -r line; do target+=("$line"); done < "$RUNNER_TEMP/ils-target.txt"
+        report="$RUNNER_TEMP/ils-report.txt"
+        rm -f "$report"
+        status=0
+        # shellcheck disable=SC2086
+        ils scan "${target[@]}" $ILS_ARGS --quiet --color never --fail-on "$ILS_FAIL_ON" --output "$report" || status=$?
+        if [ ! -f "$report" ]; then
+          echo "image-leak-scan did not produce a report (exit code $status)" >&2
+          exit "$(( status == 0 ? 1 : status ))"
+        fi
+        cat "$report"
+        {
+          echo "### image-leak-scan"
+          echo
+          echo '```text'
+          cat "$report"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit "$status"

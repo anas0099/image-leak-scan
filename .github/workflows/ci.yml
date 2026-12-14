@@ -57,3 +57,33 @@ jobs:
         run: |
           docker pull -q alpine:3.21
           ils scan alpine:3.21
+
+  action:
+    name: GitHub Action self-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pull a clean image
+        run: docker pull -q alpine:3.21
+      - name: A clean image passes
+        uses: ./
+        with:
+          image: alpine:3.21
+          upload-sarif: "false"
+      - name: SARIF report was written
+        run: test -s ils.sarif
+      - name: The leaky example task fails
+        id: leaky
+        continue-on-error: true
+        uses: ./
+        with:
+          task: examples/leaky-task
+          upload-sarif: "false"
+          sarif-file: leaky.sarif
+      - name: Check that the leaky task failed the step
+        if: ${{ steps.leaky.outcome != 'failure' }}
+        run: |
+          echo "expected the action to fail on examples/leaky-task" >&2
+          exit 1
+      - name: SARIF report for the leaky task was written
+        run: test -s leaky.sarif
