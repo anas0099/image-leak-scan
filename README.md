@@ -351,8 +351,9 @@ repository, so give `--task` or `--dockerfile` when you upload.
 - Image metadata is not checked: environment variables and build arguments in the image config
   are left to agent-task-lint's ATL504.
 - Mapping layers to Dockerfile lines compares BuildKit's `created_by` history with the final
-  stage's instructions. Layers it cannot match, including all base image layers, point at the
-  final `FROM` line.
+  stage's instructions, allowing for `SHELL`, build arguments, flags such as `--mount` and
+  `--from`, the JSON form, and variables in `COPY`, `ADD` and `WORKDIR`. Layers it cannot match,
+  including all base image layers, point at the final `FROM` line.
 
 ## Development
 

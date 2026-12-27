@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- SARIF results point at the right Dockerfile line for layers built under a `SHELL` other than
+  `/bin/sh -c`, with build arguments whose values contain spaces, or by `RUN --mount`,
+  `COPY --from`, JSON-form instructions, and `COPY` or `ADD` with variables. They used to point at
+  the `FROM` line.
+
 ## [0.1.0] - 2026-12-14
 
 Initial release.
