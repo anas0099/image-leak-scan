@@ -223,7 +223,8 @@ flowchart LR
    with no system or global config, no lazy fetching and `protocol.allow=never`. Candidate tips
    come from `for-each-ref`, `packed-refs`, `logs/`, the `*_HEAD` files and `git fsck
    --connectivity-only --unreachable --no-reflogs`. `git log <tips> ^HEAD` lists what HEAD cannot
-   reach; commits with a committer date after HEAD's are reported, grouped by kind of source.
+   reach; commits built on HEAD (`git rev-list --ancestry-path`) and commits with a committer
+   date after HEAD's are reported, grouped by kind of source.
 6. **Report.** Findings are sorted by path. Layers cited by findings are listed with their
    history (`created_by`).
 
@@ -342,8 +343,9 @@ repository, so give `--task` or `--dockerfile` when you upload.
   `.git` files (worktrees, submodules) and history stored elsewhere (for example a git bundle) are
   not analyzed. With the reftable backend, reflogs are not read directly; commits that only a
   reflog keeps are then reported as unreachable objects.
-- "Newer than HEAD" uses committer dates. Commits with dates earlier than HEAD's, for example after
-  a rebase or with a wrong clock, are not reported even if HEAD cannot reach them.
+- "Newer than HEAD" means built on HEAD, or with a later committer date. A commit on another
+  branch that is not built on HEAD and has the same or an earlier date is taken for old side work
+  and not reported, even if it holds the fix, for example when HEAD was rewritten after cloning.
 - ILS103 needs exact bytes: a solution with different line endings, a different shebang, or
   inside an archive in the image is missed. Files inside archives are never opened.
 - ILS104 and ILS105 are name and pattern heuristics. System and package directories (`/usr`,
