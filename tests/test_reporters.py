@@ -146,3 +146,18 @@ def test_sarif_fingerprints_ignore_the_tag(tmp_path: Path) -> None:
         for s in (first, second)
     ]
     assert prints[0] == prints[1]
+
+
+def test_no_report_prints_build_argument_values(tmp_path: Path) -> None:
+    token = "ghp_" + "a1B2" * 9
+    history = f"RUN |2 TOKEN={token} PIN=open sesame /bin/bash -c make # buildkit"
+    dockerfile = tmp_path / "Dockerfile"
+    dockerfile.write_text('FROM alpine:3.21\nSHELL ["/bin/bash", "-c"]\nRUN make\n')
+    scanned = results(
+        tmp_path, [Layer(history).file("/app/solution.txt", "42")], dockerfile=dockerfile
+    )
+    reports = [render_json(scanned), render_sarif(scanned), render_text(scanned, verbose=True)]
+    for report in [*reports, repr(scanned)]:
+        assert token not in report and "sesame" not in report
+    assert "TOKEN=*** PIN=*** /bin/bash -c make" in reports[0]
+    assert scanned[0].layer_lines == {1: 3}, "matched before the values were removed"

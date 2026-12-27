@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from image_leak_scan.model import LayerInfo
+from image_leak_scan.patterns import REDACTED, redact
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -142,6 +143,10 @@ _SHELL = (
     r"(?: -\S+| pipefail| errexit| nounset| xtrace)*? -[a-z]*c "
 )
 _RUN_PREFIX = re.compile(rf"^RUN (?:\|\d+ (?:.*? )?)?{_SHELL}", re.DOTALL)
+_BUILD_ARGS = re.compile(rf"^((?:RUN )?\|\d+ )(.*?)(?= {_SHELL}|$)", re.DOTALL)
+_BUILD_ARG = re.compile(
+    r"(?:^|(?<=\s))([A-Za-z_][A-Za-z0-9_]*)=.*?(?=\s[A-Za-z_][A-Za-z0-9_]*=|$)", re.DOTALL
+)
 _FLAGS = re.compile(r"^(?:--[a-z][a-z-]*(?:=(?:\"[^\"]*\"|\S)+)?\s+)+")
 _VARIABLE = re.compile(r"\$(?:\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*)")
 
@@ -213,6 +218,17 @@ def normalize_created_by(created_by: str) -> str:
     if match:
         text = "RUN " + text[match.end() :]
     return _collapse(text)
+
+
+def redact_created_by(created_by: str) -> str:
+    """History text that is safe to report: no build argument values and no credentials.
+
+    Docker writes the value of every build argument in scope into the history of each RUN.
+    Values are unquoted, so nothing marks where one ends and an exec-form command begins;
+    such a command is dropped together with the last value.
+    """
+    text = _BUILD_ARGS.sub(lambda m: m[1] + _BUILD_ARG.sub(rf"\1={REDACTED}", m[2]), created_by)
+    return redact(text)
 
 
 def _exec_form(args: str) -> str | None:

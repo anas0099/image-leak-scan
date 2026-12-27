@@ -163,6 +163,16 @@ _DOCKER_AUTH = re.compile(rb'"(?:auth|identitytoken)"\s*:\s*"[^"]+"')
 _NPM_AUTH = re.compile(rb"_(?:authToken|auth|password)\s*=\s*\S", re.IGNORECASE)
 _AWS_KEYS = re.compile(rb"aws_(?:secret_access_key|access_key_id|session_token)\s*=\s*\S")
 
+# Assignments and URLs that carry a credential whatever its format.
+_SECRET_ASSIGNMENT = re.compile(
+    r"([A-Za-z0-9_-]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)[A-Za-z0-9_-]*\s*=\s*)"
+    r"(?:\"[^\"]*\"|'[^']*'|[^\s;&|]+)",
+    re.IGNORECASE,
+)
+_URL_PASSWORD = re.compile(r"(://[^\s/:@]*:)[^\s/@]+@")
+_URL_USER = re.compile(r"(://)[^\s/:@]+@")
+REDACTED = "***"
+
 # Kinds of secret that are likely configuration rather than a live credential.
 WEAK_KINDS = frozenset({"dotenv file with credential-like variables"})
 
@@ -226,3 +236,14 @@ def secret_kinds(path: str, data: bytes) -> tuple[str, ...]:
     if b"\0" not in data[:_SNIFF]:
         kinds.extend(kind for kind in _token_kinds(data) if kind not in kinds)
     return tuple(kinds)
+
+
+def redact(text: str) -> str:
+    """``text`` with tokens, credential-like assignments and URL logins replaced by ``***``."""
+    data = text.encode("utf-8", "surrogatepass")
+    for _, pattern in _TOKEN_PATTERNS:
+        data = pattern.sub(REDACTED.encode(), data)
+    text = data.decode("utf-8", "surrogatepass")
+    text = _SECRET_ASSIGNMENT.sub(rf"\1{REDACTED}", text)
+    text = _URL_PASSWORD.sub(rf"\1{REDACTED}@", text)
+    return _URL_USER.sub(rf"\1{REDACTED}@", text)

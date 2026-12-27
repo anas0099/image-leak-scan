@@ -22,7 +22,7 @@ from image_leak_scan.model import LayerInfo, Note, ScanResult
 from image_leak_scan.patterns import git_dir_of
 from image_leak_scan.replay import Filesystem
 from image_leak_scan.rules import ImageIndex, run_rules
-from image_leak_scan.task import KnownFile, anchor_layers
+from image_leak_scan.task import KnownFile, anchor_layers, redact_created_by
 
 
 @dataclass
@@ -115,6 +115,10 @@ def scan_image(
             result.notes.append(Note(f"cannot read {options.dockerfile}: {exc.strerror}"))
         else:
             result.layer_lines = anchor_layers(result.layers, text)
+    # Only now: matching layers to Dockerfile lines needs the original text.
+    for layer in result.layers:
+        if layer.created_by:
+            layer.created_by = redact_created_by(layer.created_by)
     return result
 
 

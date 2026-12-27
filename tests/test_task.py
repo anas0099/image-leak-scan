@@ -14,6 +14,7 @@ from image_leak_scan.task import (
     load_task,
     normalize_created_by,
     parse_dockerfile,
+    redact_created_by,
     task_name,
 )
 
@@ -216,3 +217,32 @@ def test_anchor_layers_leaves_other_instructions_on_the_from_line() -> None:
     history = ["COPY b.txt /data/", "RUN /bin/sh -c make test", 'RUN /bin/sh -c echo "make"']
     layers = [LayerInfo(number=i, member="l", created_by=h) for i, h in enumerate(history, 1)]
     assert anchor_layers(layers, dockerfile) == {1: 1, 2: 1, 3: 1}
+
+
+FAKE_TOKEN = "ghp_" + "a1B2" * 9
+
+
+@pytest.mark.parametrize(
+    ("created_by", "expected"),
+    [
+        (f"RUN |2 T={FAKE_TOKEN} D=/x /bin/bash -o pipefail -c make # buildkit",
+         "RUN |2 T=*** D=*** /bin/bash -o pipefail -c make # buildkit"),
+        ("RUN |2 MSG=open sesame please D=/x /bin/sh -c make A=1 # buildkit",
+         "RUN |2 MSG=*** D=*** /bin/sh -c make A=1 # buildkit"),
+        ("|1 PIN=1234 /bin/sh -c make", "|1 PIN=*** /bin/sh -c make"),
+        ("RUN |1 MSG=open sesame /bin/echo hi # buildkit", "RUN |1 MSG=***"),
+        (f"RUN /bin/sh -c curl -H 'Authorization: Bearer {FAKE_TOKEN}' x",
+         "RUN /bin/sh -c curl -H 'Authorization: Bearer ***' x"),
+        ("RUN /bin/sh -c API_KEY='a b' DB_PASSWORD=hunter2; make",
+         "RUN /bin/sh -c API_KEY=*** DB_PASSWORD=***; make"),
+        ("RUN /bin/sh -c git clone https://me:hunter2@example.com/r && x",
+         "RUN /bin/sh -c git clone https://me:***@example.com/r && x"),
+        ("RUN /bin/sh -c git clone https://hunter2@example.com/r",
+         "RUN /bin/sh -c git clone https://***@example.com/r"),
+        ("RUN /bin/sh -c pip install a==1 https://example.com/b@v1",
+         "RUN /bin/sh -c pip install a==1 https://example.com/b@v1"),
+        ("COPY a.txt /app/ # buildkit", "COPY a.txt /app/ # buildkit"),
+    ],
+)  # fmt: skip
+def test_redact_created_by(created_by: str, expected: str) -> None:
+    assert redact_created_by(created_by) == expected
