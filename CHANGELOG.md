@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Reports no longer print secrets from layer history. Docker records the value of every build
+  argument in the history of each `RUN`, and the JSON report, and the text report's layer list in
+  some cases, copied it. Build argument values, tokens, credential-like assignments and URL
+  logins are now `***`.
 - SARIF results point at the right Dockerfile line for layers built under a `SHELL` other than
   `/bin/sh -c`, with build arguments whose values contain spaces, or by `RUN --mount`,
   `COPY --from`, JSON-form instructions, and `COPY` or `ADD` with variables. They used to point at

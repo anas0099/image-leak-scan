@@ -326,7 +326,8 @@ repository, so give `--task` or `--dockerfile` when you upload.
 - **Exact matches for known answers.** ILS103 compares SHA-256 hashes, so a match is never a
   guess. Fuzzy matching belongs to static review of the build context.
 - **Never echo a secret.** Reports carry the path, the layer and the kind of credential only, so
-  a SARIF file or a CI log does not become a second leak.
+  a SARIF file or a CI log does not become a second leak. Layer history is shown with build
+  argument values, tokens, credential-like assignments and URL logins replaced by `***`.
 - **Incomplete is not clean.** A layer that cannot be read or a repository that cannot be
   analyzed makes the exit code 2, so a partial scan is never mistaken for a clean one.
 
