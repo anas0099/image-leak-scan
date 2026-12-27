@@ -105,12 +105,29 @@ def test_older_side_branch_is_not_future_history(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q")
-    commit(repo, "a.txt", "one\n", "First", "2024-03-01T00:00:00Z")
+    commit(repo, "a.txt", "one\n", "First", "2024-01-01T00:00:00Z")
     git(repo, "checkout", "-q", "-b", "side")
     commit(repo, "b.txt", "side\n", "Old side work", "2024-02-01T00:00:00Z")
     git(repo, "checkout", "-q", "main")
+    commit(repo, "a.txt", "two\n", "Second", "2024-03-01T00:00:00Z")
     result = scan(tmp_path, [repo_layer(repo)])
     assert findings(result, "ILS102") == []
+
+
+@pytest.mark.parametrize("date", ["2024-03-01T00:00:00Z", "2024-02-01T00:00:00Z"])
+def test_commits_built_on_head_are_reported_whatever_their_date(tmp_path: Path, date: str) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    base = commit(repo, "a.txt", "one\n", "Base", "2024-03-01T00:00:00Z")
+    fix = commit(repo, "a.txt", "two\n", "Fix", date)
+    docs = commit(repo, "b.txt", "docs\n", "Document the fix", date)
+    git(repo, "branch", "fix")
+    git(repo, "reset", "-q", "--hard", base)
+    leaks = by_category(scan(tmp_path, [repo_layer(repo)]))
+    assert set(leaks) == {REFS, REFLOG, SPECIAL}
+    assert [c["sha"] for c in leaks[REFS].details["commits"]] == [docs, fix]
+    assert leaks[REFS].details["sources"] == ["branch fix"]
 
 
 def test_scan_works_and_runs_nothing_with_a_hostile_config(tmp_path: Path) -> None:

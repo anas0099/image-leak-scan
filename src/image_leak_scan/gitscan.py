@@ -1,4 +1,4 @@
-"""Find commits newer than HEAD in a ``.git`` directory copied out of an image.
+"""Find commits that come after HEAD in a ``.git`` directory copied out of an image.
 
 The usual way to build an image for a repository task is to clone the project and
 reset it to the base commit. Unless the history after that commit is removed in the
@@ -254,8 +254,17 @@ def _log(repo: _Git, tips: list[str], exclude: str | None) -> list[Commit]:
     return commits
 
 
+def _descendants(repo: _Git, tips: list[str], head: str) -> set[str]:
+    """Commits reachable from ``tips`` that have ``head`` as an ancestor."""
+    stdin = "\n".join([*tips, f"^{head}"]) + "\n"
+    return set(repo.run("rev-list", "--ancestry-path", "--stdin", stdin=stdin).split())
+
+
 def analyze(gitdir: Path, path: str, git: str) -> RepoReport:
     """Report commits newer than HEAD that are still reachable in ``gitdir``.
+
+    A commit is newer if it was built on HEAD, whatever its date says, or if its
+    committer date is after HEAD's.
 
     ``gitdir`` must be a private copy: it is modified by :func:`sanitize`.
     """
@@ -277,15 +286,20 @@ def analyze(gitdir: Path, path: str, git: str) -> RepoReport:
         tips = sorted({sha for _, sha in pairs})
         try:
             hidden = _log(repo, tips, report.head.sha if report.head else None)
+            built_on_head = _descendants(repo, tips, report.head.sha) if report.head else set()
         except GitError as exc:
             report.notes.append(f"{path}: could not walk the {category} history: {exc}")
             continue
-        newer = [c for c in hidden if report.head is None or c.time > report.head.time]
+        newer = [
+            c
+            for c in hidden
+            if report.head is None or c.time > report.head.time or c.sha in built_on_head
+        ]
         if category == UNREACHABLE:
             newer = [c for c in newer if c.sha not in reported]
         if not newer:
             continue
-        newer.sort(key=lambda c: (-c.time, c.sha))
+        newer.sort(key=lambda c: -c.time)  # stable: git lists children before their parents
         newer_shas = {c.sha for c in newer}
         labels = sorted({label for label, sha in pairs if sha in newer_shas})
         report.leaks.append(Leak(category, tuple(labels or [category]), tuple(newer)))

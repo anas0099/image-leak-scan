@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- ILS102 reports commits built on HEAD whatever their date. A fix committed in the same second as
+  the base commit, common in repositories that a script creates, or with an earlier committer
+  date, was missed.
 - Reports no longer print secrets from layer history. Docker records the value of every build
   argument in the history of each `RUN`, and the JSON report, and the text report's layer list in
   some cases, copied it. Build argument values, tokens, credential-like assignments and URL
