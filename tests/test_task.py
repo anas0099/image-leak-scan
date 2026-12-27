@@ -141,6 +141,12 @@ def test_parse_dockerfile() -> None:
         ('/bin/sh -c #(nop)  CMD ["sh"]', 'CMD ["sh"]'),
         ("/bin/sh -c apk add git", "RUN apk add git"),
         ("WORKDIR /app", "WORKDIR /app"),
+        ("RUN /bin/bash -o pipefail -c make # buildkit", "RUN make"),
+        ("RUN /bin/bash -euxo pipefail -c make # buildkit", "RUN make"),
+        ("RUN bash -lc make # buildkit", "RUN make"),
+        ("RUN |1 MSG=hello big world /bin/sh -c make # buildkit", "RUN make"),
+        ("|1 A=1 /bin/sh -c make", "RUN make"),
+        ('RUN /bin/sh -c bash -c "make" # buildkit', 'RUN bash -c "make"'),
     ],
 )
 def test_normalize_created_by(created_by: str, expected: str) -> None:
@@ -163,3 +169,50 @@ def test_anchor_layers_maps_history_to_lines() -> None:
     ]
     assert anchor_layers(layers, DOCKERFILE) == {1: 5, 2: 6, 3: 7, 4: 8, 5: 12, 6: 16, 7: 5}
     assert anchor_layers(layers, "# no instructions\n") == {}
+
+
+def test_anchor_layers_matches_what_buildkit_records() -> None:
+    """The history strings are what Docker 29 wrote for this Dockerfile."""
+    dockerfile = """\
+FROM alpine:3.20 AS build
+RUN echo w > /w.txt
+
+FROM alpine:3.20
+ARG MSG="hello big world"
+ARG DEST=/data
+RUN --mount=type=cache,target=/c echo mounted > /m
+COPY --from=build /w.txt /w.txt
+COPY --chown=1000:1000 a.txt /own.txt
+COPY --chmod=755 a.txt ${DEST}/b.txt
+RUN ["/bin/echo", "exec form"]
+RUN bash -c "echo inner > /inner"
+SHELL ["/bin/bash", "-euxo", "pipefail", "-c"]
+RUN echo strict > /strict
+SHELL ["bash", "-lc"]
+RUN\techo tab > /tab
+"""
+    args = "|2 MSG=hello big world DEST=/data"
+    history = [
+        "ADD alpine-minirootfs-3.20.10-aarch64.tar.gz / # buildkit",
+        f"RUN {args} /bin/sh -c echo mounted > /m # buildkit",
+        "COPY /w.txt /w.txt # buildkit",
+        "COPY --chown=1000:1000 a.txt /own.txt # buildkit",
+        "COPY --chmod=755 a.txt /data/b.txt # buildkit",
+        f"RUN {args} /bin/echo exec form # buildkit",
+        f'RUN {args} /bin/sh -c bash -c "echo inner > /inner" # buildkit',
+        f"RUN {args} /bin/bash -euxo pipefail -c echo strict > /strict # buildkit",
+        f"RUN {args} bash -lc echo tab > /tab # buildkit",
+    ]
+    layers = [
+        LayerInfo(number=i, member=f"l{i}", created_by=text)
+        for i, text in enumerate(history, start=1)
+    ]
+    lines = anchor_layers(layers, dockerfile)
+    assert list(lines.values()) == [4, 7, 8, 9, 10, 11, 12, 14, 16]
+
+
+def test_anchor_layers_leaves_other_instructions_on_the_from_line() -> None:
+    dockerfile = 'FROM alpine\nCOPY a.txt $DEST/\nRUN ["not json\nRUN make\n'
+    history = ["COPY b.txt /data/", "RUN /bin/sh -c make test", 'RUN /bin/sh -c echo "make"']
+    layers = [LayerInfo(number=i, member="l", created_by=h) for i, h in enumerate(history, 1)]
+    assert anchor_layers(layers, dockerfile) == {1: 1, 2: 1, 3: 1}

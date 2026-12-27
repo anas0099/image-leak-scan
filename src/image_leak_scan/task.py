@@ -9,6 +9,7 @@ answers: none of them should be anywhere in the image.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sys
 from collections.abc import Iterable, Sequence
@@ -134,7 +135,15 @@ def load_task(root: Path) -> Task:
 # --- Dockerfile anchoring ----------------------------------------------------------
 
 _HEREDOC = re.compile(r"<<-?\s*([\"']?)([A-Za-z_][A-Za-z0-9_]*)\1")
-_RUN_PREFIX = re.compile(r"^RUN (?:\|\d+ (?:\S+=\S* )*)?/bin/sh -c ", re.DOTALL)
+# What the history of a shell-form RUN has before the command: the build arguments in
+# scope (``|2 A=1 B=x y``, values unquoted) and the shell, which SHELL can change.
+_SHELL = (
+    r"(?:/\S*/)?(?:ba|da|a|k|z)?sh"
+    r"(?: -\S+| pipefail| errexit| nounset| xtrace)*? -[a-z]*c "
+)
+_RUN_PREFIX = re.compile(rf"^RUN (?:\|\d+ (?:.*? )?)?{_SHELL}", re.DOTALL)
+_FLAGS = re.compile(r"^(?:--[a-z][a-z-]*(?:=(?:\"[^\"]*\"|\S)+)?\s+)+")
+_VARIABLE = re.compile(r"\$(?:\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*)")
 
 
 @dataclass(frozen=True)
@@ -177,8 +186,8 @@ def parse_dockerfile(source: str) -> list[Instruction]:
             i += 1
             break
         text = "".join(parts)
-        keyword, _, args = text.strip().partition(" ")
-        keyword = keyword.upper()
+        keyword, *rest = text.split(None, 1)
+        keyword, args = keyword.upper(), "".join(rest)
         match = _HEREDOC.search(args)
         if match and keyword in ("RUN", "COPY", "ADD"):
             body: list[str] = []
@@ -198,12 +207,48 @@ def normalize_created_by(created_by: str) -> str:
     text = text.removesuffix("# buildkit").strip()
     if text.startswith("/bin/sh -c #(nop)"):
         text = text[len("/bin/sh -c #(nop)") :].strip()
-    elif text.startswith("/bin/sh -c "):
+    elif text.startswith(("/bin/sh -c ", "|")):
         text = "RUN " + text
     match = _RUN_PREFIX.match(text)
     if match:
         text = "RUN " + text[match.end() :]
     return _collapse(text)
+
+
+def _exec_form(args: str) -> str | None:
+    """The words of a JSON-form instruction joined as history shows them, or None."""
+    if not args.startswith("["):
+        return None
+    try:
+        words = json.loads(args)
+    except ValueError:
+        return None
+    if not isinstance(words, list) or not all(isinstance(word, str) for word in words):
+        return None
+    return _collapse(" ".join(words))
+
+
+def _created(inst: Instruction, history: str) -> bool:
+    """Whether ``history``, a normalized ``created_by``, is what ``inst`` leaves behind.
+
+    History drops the flags of RUN and some of those of COPY and ADD, writes the JSON
+    form as plain words, and has variables in COPY, ADD and WORKDIR expanded.
+    """
+    if inst.text == history:
+        return True
+    keyword, _, args = inst.text.partition(" ")
+    past_keyword, _, past = history.partition(" ")
+    if keyword != past_keyword or keyword not in ("RUN", "COPY", "ADD", "WORKDIR"):
+        return False
+    args = _FLAGS.sub("", args)
+    words = _exec_form(args)
+    if keyword == "RUN":
+        if words is None:
+            return args == past
+        # No shell separates the build arguments from the command here.
+        return words == past or (past.startswith("|") and past.endswith(f" {words}"))
+    pattern = r"\S*".join(re.escape(part) for part in _VARIABLE.split(words or args))
+    return re.fullmatch(pattern, _FLAGS.sub("", past)) is not None
 
 
 def anchor_layers(layers: Sequence[LayerInfo], dockerfile_text: str) -> dict[int, int]:
@@ -226,7 +271,7 @@ def anchor_layers(layers: Sequence[LayerInfo], dockerfile_text: str) -> dict[int
         if layer.created_by:
             wanted = normalize_created_by(layer.created_by)
             for index, inst in enumerate(stage):
-                if index not in used and inst.text == wanted:
+                if index not in used and _created(inst, wanted):
                     used.add(index)
                     line = inst.line
                     break
